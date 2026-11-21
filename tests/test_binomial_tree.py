@@ -4,7 +4,6 @@ Verifies implementation and compares with Black-Scholes.
 """
 
 import sys
-sys.path.insert(0, '/Users/giovannidestasio/Option-pricer')
 
 from models.binomial_tree import BinomialTreeModel
 from models.black_scholes import BlackScholesModel

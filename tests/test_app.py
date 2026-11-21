@@ -5,7 +5,7 @@ Simple test script to verify app can run without Streamlit server
 import sys
 from pathlib import Path
 
-project_root = Path(__file__).parent
+project_root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(project_root))
 
 from models.black_scholes import BlackScholesModel

@@ -210,6 +210,5 @@ def render_sidebar_footer():
         
         ---
         
-        🤖 *Built with AI-Assisted Development*  
-        *Domain expertise + AI capabilities = Professional software*
+        🤖 *Built with AI-assisted development*
         """)
