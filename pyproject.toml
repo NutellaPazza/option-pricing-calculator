@@ -20,5 +20,5 @@ select = ["E", "F", "I", "UP", "B", "SIM", "NPY", "RUF", "PT"]
 ignore = ["NPY002", "RUF001", "RUF002", "RUF003", "PT011"]
 
 [[tool.mypy.overrides]]
-module = "scipy.*"
+module = ["pandas.*", "scipy.*"]
 ignore_missing_imports = true

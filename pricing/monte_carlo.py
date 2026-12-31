@@ -42,8 +42,8 @@ def _estimate(
     sample = payoff
     if control is not None:
         centred = control - control.mean()
-        variance = float(centred @ centred)
-        beta = float(centred @ (payoff - payoff.mean())) / variance if variance > 0 else 0.0
+        variance = float(np.sum(centred**2))
+        beta = float(np.sum(centred * (payoff - payoff.mean()))) / variance if variance > 0 else 0.0
         sample = payoff - beta * (control - control_mean)
     error = float(sample.std(ddof=1)) / math.sqrt(sample.size)
     return MonteCarloResult(float(sample.mean()), error, paths)

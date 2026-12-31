@@ -13,6 +13,8 @@ from ui import charts, compute, market_data, text
 from ui.layout import current_contract, header, metrics
 from ui.market_data import Asset, Chain, MarketDataError
 
+EXAMPLES = {"AAPL": "Apple", "SPY": "S&P 500 fund", "^SPX": "S&P 500 index", "GLD": "Gold fund"}
+
 
 def _with_prices(quotes: pd.DataFrame, asset: Asset) -> pd.DataFrame:
     """Add one market price for each contract: the middle of bid and ask, or the last trade.
@@ -29,6 +31,10 @@ def _with_prices(quotes: pd.DataFrame, asset: Asset) -> pd.DataFrame:
         current=quoted | same_day,
         price=middle.where(quoted, quotes["last"]),
     )
+
+
+def _open(symbol: str) -> None:
+    st.session_state["asset_query"] = symbol
 
 
 def _use_volatility(percent: float) -> None:
@@ -63,8 +69,8 @@ def _contract(c: Contract, quotes: pd.DataFrame) -> None:
         metrics([("Model price", text.money(value), "With the volatility in the sidebar.")])
         st.caption(
             f"No price to compare it with: the last trade, at {text.money(row['price'])}, was on "
-            f"{row['traded']:%d %b %Y}, and the asset has moved since. Try a strike closer to the "
-            "asset price, which trades more often."
+            f"{row['traded']:%d %b %Y}, and the asset may have moved since. The table below has "
+            "the strikes with a current price."
         )
         return
     items = [
@@ -166,6 +172,9 @@ def render() -> None:
             "interest rate fill the inputs of every page, and its listed options appear here next "
             "to the model price."
         )
+        with st.container(horizontal=True):
+            for symbol, name in EXAMPLES.items():
+                st.button(name, key=f"open_{symbol}", on_click=_open, args=(symbol,))
         st.caption("Data from Yahoo Finance, about 15 minutes late. For study, not for trading.")
         return
     header(asset.name, c)

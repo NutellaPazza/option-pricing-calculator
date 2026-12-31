@@ -47,3 +47,7 @@ build/
 # Virtual Environment
 pip-log.txt
 pip-delete-this-directory.txt
+
+# Tool caches
+.mypy_cache/
+.ruff_cache/

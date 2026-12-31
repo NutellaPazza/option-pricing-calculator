@@ -47,8 +47,9 @@ def render() -> None:
         st.write(
             "The price is the discounted average payoff over many random outcomes. Each draw is "
             "used with its mirror image, and a control variate with a known value removes part of "
-            "the noise. American options use the regression of Longstaff and Schwartz: one set of "
-            "paths learns the exercise rule and another one prices it."
+            "the noise. Far from the money, where few paths pay anything, importance sampling "
+            "replaces it. American options use the regression of Longstaff and Schwartz: one set "
+            "of paths learns the exercise rule and another one prices it."
         )
 
         st.subheader("Heston")
@@ -61,6 +62,20 @@ def render() -> None:
             "characteristic function. Fitting minimises the error in volatility over all quotes. "
             "Different parameters can give almost the same surface, so read them as a description "
             "of today's prices, not as facts about the asset."
+        )
+
+        st.subheader("Market data")
+        st.write(
+            "Asset prices, dividends and options come from Yahoo Finance, free and about 15 "
+            "minutes late. Interest rates come from US Treasury yields for assets in dollars and "
+            "from the ECB yield curve for assets in euros. Volatility starts from the daily "
+            "returns of the last year. An index pays no dividend, so it takes the yield of a fund "
+            "that tracks it."
+        )
+        st.write(
+            "Outside trading hours most options have no bid and ask. The app then uses the last "
+            "trade, but only if it was made on the day of the asset price. Yahoo Finance is not "
+            "an official source and can stop answering: every input can still be typed by hand."
         )
 
         st.subheader("Units")

@@ -124,11 +124,14 @@ def _days_to(expiry: date) -> int:
 
 
 def _fill(asset: Asset) -> None:
-    """Replace the inputs with market values. The contract itself survives a refresh or a link."""
+    """Replace the inputs with market values.
+
+    The contract and the volatility are choices, so they survive a refresh or a link.
+    """
     same = st.query_params.get("asset") == asset.symbol
     _put("spot", round(asset.spot, 2 if asset.spot >= 1 else 4))
     volatility = asset.volatility()
-    if volatility:
+    if volatility and not (same and "vol" in st.query_params):
         _put("vol", round(100 * volatility, 2))
     _put("yield", round(100 * asset.dividend, 2))
     if not (same and "style" in st.query_params):
@@ -260,7 +263,7 @@ def contract_inputs() -> Contract:
     if asset:
         source = market_data.RATE_SOURCES.get(asset.currency, ("",))[0]
         st.sidebar.caption(
-            "Volatility is that of the last year. "
+            "Volatility starts from the daily returns of the last year. "
             + (
                 f"The rate comes from {source}."
                 if st.session_state["asset_rate_found"]

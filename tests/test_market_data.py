@@ -201,6 +201,15 @@ def test_link_keeps_the_contract_and_refreshes_the_market(yahoo):
     assert contract.maturity == pytest.approx(60 / 365)
 
 
+def test_link_keeps_a_chosen_volatility(yahoo):
+    app = open_page("market", asset="AAPL", strike=210, style="european")
+    next(b for b in app.button if b.label.startswith("Use ")).click().run()
+    chosen = app.session_state["contract"].volatility
+    link = {k: v[0] if isinstance(v, list) else v for k, v in app.query_params.items()}
+    reopened = open_with("price", link=link)
+    assert reopened.session_state["contract"].volatility == pytest.approx(chosen)
+
+
 def test_leaving_the_asset_keeps_the_numbers(yahoo):
     app = open_page("price", asset="AAPL")
     before = app.session_state["contract"]

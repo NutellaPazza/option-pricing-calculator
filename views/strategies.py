@@ -74,10 +74,10 @@ def _edit_legs(spot: float) -> tuple[Leg, ...]:
                 options=["Buy", "Sell"], required=True, width=60
             ),
             "Quantity": st.column_config.NumberColumn(
-                min_value=0.01, format="%g", required=True, width=70
+                "Units", min_value=0.01, format="%g", required=True, width=70
             ),
             "Instrument": st.column_config.SelectboxColumn(
-                options=INSTRUMENTS, required=True, width=85
+                "Type", options=INSTRUMENTS, required=True, width=85
             ),
             "Strike": st.column_config.NumberColumn(min_value=0.01, format="%.2f", width=70),
         },
