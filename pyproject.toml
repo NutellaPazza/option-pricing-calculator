@@ -1,0 +1,24 @@
+[project]
+name = "option-pricing-calculator"
+version = "2.0.0"
+description = "Option pricing engine and Streamlit app, checked against QuantLib"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+filterwarnings = ["error::RuntimeWarning"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "NPY", "RUF", "PT"]
+ignore = ["NPY002", "RUF001", "RUF002", "RUF003", "PT011"]
+
+[[tool.mypy.overrides]]
+module = ["pandas.*", "scipy.*"]
+ignore_missing_imports = true

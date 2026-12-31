@@ -1,87 +1,136 @@
 # Option Pricing Calculator
 
-An interactive Streamlit app that prices European and American options with three models side by side:
-Black-Scholes, Monte Carlo and a Cox-Ross-Rubinstein binomial tree. It also covers Greeks, sensitivity
-analysis, heatmaps and multi-leg option strategies.
+Type a ticker and see what its options are worth. The app downloads the price, dividends, interest rate and listed contracts, prices them with independent methods (a binomial tree, simulation and, for European options, Black-Scholes) and shows where the market disagrees. You can also type every number by hand.
 
-[![Python](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://www.python.org/)
-[![Streamlit](https://img.shields.io/badge/Streamlit-1.30+-red.svg)](https://streamlit.io/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+The pricing engine is a small Python package that works without the app. Its results are checked against [QuantLib](https://www.quantlib.org/).
 
-## Features
+![The Market page with Apple: one year of prices, the last trade of a listed call, the model price and the implied volatility](docs/images/market.png)
 
-**Pricing models**
+## Run it
 
-| Model | Method | European | American |
-|---|---|---|---|
-| Black-Scholes | Closed-form solution | ✅ | — |
-| Monte Carlo | Simulated GBM paths with antithetic variates and confidence intervals | ✅ | — |
-| Binomial tree (CRR) | Lattice with early-exercise check at every node, convergence analysis and early-exercise boundary | ✅ | ✅ |
-
-**Analysis**
-- **Greeks:**
-  - Delta, Gamma, Theta, Vega and Rho;
-  - analytical for Black-Scholes, numerical for the tree.
-- **Sensitivity:** price against volatility, and time decay.
-- **Heatmaps:**
-  - price and Greek heatmaps, models side by side;
-  - volatility surface (strike × maturity);
-  - P&L heatmap;
-  - risk exposure map (spot shock × volatility shock);
-  - strategy comparison grid.
-- **Option strategies:** payoff, max profit and loss, break-evens and risk/reward for 11 strategies:
-  - bull/bear call and put spreads;
-  - long and short straddles and strangles;
-  - butterfly, iron condor and iron butterfly.
-- **Export:** results to CSV and Excel.
-- **Education tab:** step-by-step tutorials on each model.
-
-## Project structure
-
-```
-├── app.py               # Streamlit entry point (7 tabs)
-├── models/              # Pricing models behind a common abstract interface
-│   ├── base_model.py
-│   ├── black_scholes.py
-│   ├── monte_carlo.py
-│   └── binomial_tree.py
-├── calculations/        # Greeks
-├── strategies/          # Multi-leg option strategies + payoff charts
-├── ui/                  # Sidebar, results, charts, heatmaps, export, tutorials
-├── config/              # Default parameters and app settings
-└── tests/               # pytest suite
-```
-
-Every model inherits from `OptionPricingModel` (`models/base_model.py`), so the app and the tests can
-treat models interchangeably and a new model only needs to implement `calculate_price`.
-
-## Getting started
+You need Python 3.11 or newer.
 
 ```bash
 git clone https://github.com/NutellaPazza/option-pricing-calculator.git
 cd option-pricing-calculator
-python3 -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Run the tests:
+The app opens at `http://localhost:8501`. The address bar holds the current contract, so you can send it as a link. If the contract is on a listed asset, the link keeps the contract and the volatility and downloads fresh prices, dividends and rates.
+
+## What you can do
+
+| Page | What it answers |
+|---|---|
+| Price | What is this option worth, and do the methods agree? |
+| Market | What does the real contract cost, and which volatility does that price imply? |
+| Greeks | How does the price react to the asset, time, volatility and rates? |
+| Scenarios | What do I gain or lose if the market moves, and which Greek explains it? |
+| Strategies | How do 16 ready-made positions behave, from a covered call to an iron condor? You can edit every leg. |
+| Volatility | What do the smile and the surface look like, and how well does a Heston model fit them? |
+| Early exercise | When is it better to exercise an American option than to wait? |
+| Exotics | What are barrier, Asian and digital options worth? |
+| Method | Which formulas and assumptions are behind the numbers? |
+
+![Implied volatility of S&P 500 options by strike, with a fitted Heston curve](docs/images/volatility.png)
+
+![Profit and loss of an Apple call for different asset prices and volatilities](docs/images/scenarios.png)
+
+![An iron condor with its legs, profit chart, break-even prices and Greeks](docs/images/strategies.png)
+
+## Where the data comes from
+
+| Data | Source |
+|---|---|
+| Asset prices, dividends, option quotes | Yahoo Finance, about 15 minutes late |
+| Dollar interest rates | US Treasury yields, through Yahoo Finance |
+| Euro interest rates | European Central Bank yield curve |
+
+No account or key is needed. Yahoo Finance is not an official feed and sometimes refuses requests, more often from shared servers than from your own computer. It lists options for US stocks, funds and indices. For most other assets the app fills in the price, volatility and dividends, and you choose the strike and expiry.
+
+US options trade from 9:30 to 16:00 in New York. Outside those hours most have no bid and ask, so the app falls back to trades made on the day of the asset price and says so.
+
+You can also upload an option chain as a CSV file with the columns `expiry_years`, `strike`, `kind`, `bid` and `ask`.
+
+## How accurate it is
+
+`python -m scripts.validate` prices 500 random contracts here and in QuantLib. Errors are in units of price for an asset worth 100. For implied volatility, 0.01 is one percentage point.
+
+| What | Compared with | Median error | Largest error |
+|---|---|---:|---:|
+| Black-Scholes price | Analytic engine | 7.1e-15 | 1.7e-13 |
+| Implied volatility | Volatility used by QuantLib | 2.2e-16 | 2.0e-13 |
+| Tree, European, 501 steps | Black-Scholes | 1.9e-06 | 6.7e-06 |
+| Tree, American, 501 steps | Finite differences, 1000 x 1000 | 2.6e-04 | 8.3e-03 |
+| Barrier options | Analytic barrier engine | 6.1e-15 | 4.9e-13 |
+| Heston | Analytic Heston engine | 8.9e-15 | 4.6e-13 |
+
+The 95% interval of Monte Carlo contained the exact price for 475 contracts out of 500. The ranges of the random contracts are in [docs/validation.md](docs/validation.md).
+
+## Use the engine in your own code
+
+```python
+from pricing import Contract, black_scholes, tree
+
+option = Contract(
+    spot=100,
+    strike=105,
+    maturity=0.5,
+    rate=0.04,
+    volatility=0.25,
+    dividend=0.01,
+    kind="put",
+    style="american",
+)
+
+tree.price(option)  # 9.1897
+tree.greeks(option)["delta"]  # -0.5583
+tree.implied_volatility(option, 10.0)  # 0.2794
+black_scholes.contract_price(option.with_(style="european"))  # 8.9678
+```
+
+Rates and volatility are yearly decimals, and maturity is in years of 365 days.
+
+## How the code is organised
+
+```
+pricing/    The engine. Knows nothing about the app.
+  black_scholes.py   Prices, Greeks and implied volatility in closed form
+  tree.py            Leisen-Reimer and Cox-Ross-Rubinstein trees, exercise boundary
+  monte_carlo.py     European, American, Asian and barrier options by simulation
+  exotics.py         Closed forms for barriers and digitals
+  heston.py          Heston prices and calibration
+  strategies.py      Positions with several legs
+  chain.py           From raw quotes to implied volatilities
+views/      One file for each page
+ui/         Sidebar, charts, market data, export
+tests/      Tests of the engine, the market data and every page
+scripts/    Comparison with QuantLib, example data
+```
+
+## Tests
 
 ```bash
+pip install -r requirements-dev.txt
 pytest
 ```
 
-A dev container (`.devcontainer/`) is included, so the project also opens directly in GitHub Codespaces.
+The tests compare the engine with QuantLib and with known identities such as put-call parity. They also open every page with extreme contracts and with simulated market data, including a closed market and an unknown ticker. They never use the network.
 
-## How it was built
+## What it leaves out
 
-I built this project as a finance student, using AI-assisted development (Claude). I was responsible for
-the modelling choices, the features and the structure of the app.
+- Dividends are a continuous yield, not single payments on known dates. This matters most for American calls just before a dividend.
+- Each contract uses one interest rate and, outside the Heston section, one volatility.
+- Strategies are priced with the model, not with market quotes.
+- Margin, taxes and commissions are ignored.
 
-## License
+This is a tool for learning and research, not investment advice.
 
-MIT. See [LICENSE](LICENSE).
+## About
 
----
+I built the first version in 2025 as a finance student, using AI-assisted development (Claude). The engine and the app were rewritten at the end of 2026, again with Claude, and checked against QuantLib.
 
-Giovanni De Stasio · [Portfolio](https://giovanni-portfolio-rho.vercel.app/) · [LinkedIn](https://www.linkedin.com/in/gds-/)
+[Portfolio](https://giovanni-portfolio-rho.vercel.app/) · [LinkedIn](https://www.linkedin.com/in/gds-/)
+
+The code is under the [MIT license](LICENSE). The font is [Mona Sans](https://github.com/github/mona-sans), under the SIL Open Font License.
