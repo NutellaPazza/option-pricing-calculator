@@ -1,0 +1,100 @@
+"""From a raw option chain to implied volatilities.
+
+The forward and the discount factor come from the quotes themselves, through put-call parity, so
+nobody has to guess the dividend yield or the financing rate the market is using.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+
+from . import black_scholes
+
+REQUIRED_COLUMNS = ("expiry_years", "strike", "kind", "bid", "ask")
+
+
+@dataclass(frozen=True, slots=True)
+class Expiry:
+    maturity: float
+    forward: float
+    rate: float
+    dividend: float
+    from_parity: bool  # False when too few pairs were quoted and the inputs were used instead.
+
+
+def _implied_forward(
+    calls: pd.Series, puts: pd.Series, spot: float, maturity: float, rate: float, dividend: float
+) -> Expiry:
+    """Fit call - put = discount * (forward - strike) on the strikes nearest the money."""
+    guess = Expiry(maturity, spot * math.exp((rate - dividend) * maturity), rate, dividend, False)
+    pairs = (calls - puts).dropna()
+    near = pairs[np.abs(np.log(pairs.index.to_numpy(dtype=float) / spot)) < 0.1]
+    if len(near) < 4:
+        return guess
+    # The rate is kept as given: short expiries cannot tell discounting from bid-ask noise.
+    discount = math.exp(-rate * maturity)
+    forward = float(np.median(near.index.to_numpy(dtype=float) + near.to_numpy() / discount))
+    if not 0.8 < forward / guess.forward < 1.25:
+        return guess
+    implied_dividend = rate - math.log(forward / spot) / maturity
+    return Expiry(maturity, forward, rate, implied_dividend, True)
+
+
+def implied_volatilities(
+    chain: pd.DataFrame,
+    spot: float,
+    rate: float,
+    dividend: float = 0.0,
+    max_relative_spread: float = 0.5,
+) -> tuple[pd.DataFrame, list[Expiry]]:
+    """Clean a chain and solve the implied volatility of its out-of-the-money quotes.
+
+    Quotes without a bid, crossed or with a spread wider than `max_relative_spread` of the mid are
+    dropped. Only the out-of-the-money side of each strike is kept: it is the liquid one, and the
+    least affected by early exercise.
+    """
+    missing = [name for name in REQUIRED_COLUMNS if name not in chain.columns]
+    if missing:
+        raise ValueError(f"The chain is missing these columns: {', '.join(missing)}.")
+    if not (math.isfinite(spot) and spot > 0):
+        raise ValueError("The spot price must be positive.")
+
+    data = chain.loc[:, list(REQUIRED_COLUMNS)].copy()
+    data["kind"] = data["kind"].astype(str).str.strip().str.lower()
+    for name in ("expiry_years", "strike", "bid", "ask"):
+        data[name] = pd.to_numeric(data[name], errors="coerce")
+    data = data.dropna()
+    data = data[data["kind"].isin(["call", "put"])]
+    data = data[(data["expiry_years"] > 0) & (data["strike"] > 0)]
+    data = data[(data["bid"] > 0) & (data["ask"] >= data["bid"])]
+    data["mid"] = (data["bid"] + data["ask"]) / 2
+    data = data[(data["ask"] - data["bid"]) <= max_relative_spread * data["mid"]]
+    data = data.drop_duplicates(["expiry_years", "strike", "kind"])
+
+    slices, expiries = [], []
+    for maturity, rows in data.groupby("expiry_years"):
+        mids = rows.pivot(index="strike", columns="kind", values="mid").reindex(
+            columns=["call", "put"]
+        )
+        expiry = _implied_forward(mids["call"], mids["put"], spot, float(maturity), rate, dividend)
+        out = rows[(rows["kind"] == "call") == (rows["strike"] >= expiry.forward)].copy()
+        market = (spot, out["strike"], maturity, expiry.rate)
+        kinds = out["kind"].to_numpy(dtype=str)
+        for column, quote in (("iv", "mid"), ("iv_bid", "bid"), ("iv_ask", "ask")):
+            out[column] = black_scholes.implied_volatility(
+                out[quote], *market, expiry.dividend, kinds
+            )
+        out["log_moneyness"] = np.log(out["strike"] / expiry.forward)
+        out["rate"], out["dividend"] = expiry.rate, expiry.dividend
+        out = out.dropna(subset=["iv"])
+        if len(out):
+            slices.append(out)
+            expiries.append(expiry)
+    if not slices:
+        raise ValueError("No quote in this chain has a usable bid, ask and implied volatility.")
+    table = pd.concat(slices).sort_values(["expiry_years", "strike"]).reset_index(drop=True)
+    return table, expiries
