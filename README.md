@@ -1,23 +1,35 @@
 # Option Pricing Calculator
 
-Type a ticker and see what its options are worth. The app downloads the price, dividends, interest rate and listed contracts, prices them with independent methods (a binomial tree, simulation and, for European options, Black-Scholes) and shows where the market disagrees. You can also type every number by hand.
+Type a ticker and see what its options are worth. The site downloads the price, dividends, interest rate and listed contracts, prices them with independent methods (a binomial tree, simulation and, for European options, Black-Scholes) and shows where the market disagrees. You can also type every number by hand.
 
-The pricing engine is a small Python package that works without the app. Its results are checked against [QuantLib](https://www.quantlib.org/).
+**Try it:** https://option-pricing-calculator-chi.vercel.app/
 
-![The Market page with Apple: one year of prices, the last trade of a listed call, the model price and the implied volatility](docs/images/market.png)
+The pricing engine is a small Python package that works without the site. Its results are checked against [QuantLib](https://www.quantlib.org/).
+
+![The Market page with SPY: one year of prices, the bid and ask of a listed call, the model price and the implied volatility](docs/images/market.png)
 
 ## Run it
 
-You need Python 3.11 or newer.
+You need Python 3.12 or newer and Node 22.18 or newer.
 
 ```bash
 git clone https://github.com/NutellaPazza/option-pricing-calculator.git
 cd option-pricing-calculator
-pip install -r requirements.txt
-streamlit run app.py
+pip install ".[dev]"
+uvicorn api.index:app --port 8000
 ```
 
-The app opens at `http://localhost:8501`. The address bar holds the current contract, so you can send it as a link. If the contract is on a listed asset, the link keeps the contract and the volatility and downloads fresh prices, dividends and rates.
+Leave that running, and in a second terminal, from the same folder:
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+The site opens at `http://localhost:5173`. The address bar holds the current contract, so you can send it as a link. If the contract is on a listed asset, the link keeps the contract and the volatility and downloads fresh prices, dividends and rates.
+
+To put your own copy online, import the repository in [Vercel](https://vercel.com/). The settings are in [vercel.json](vercel.json).
 
 ## What you can do
 
@@ -47,9 +59,9 @@ The app opens at `http://localhost:8501`. The address bar holds the current cont
 | Dollar interest rates | US Treasury yields, through Yahoo Finance |
 | Euro interest rates | European Central Bank yield curve |
 
-No account or key is needed. Yahoo Finance is not an official feed and sometimes refuses requests, more often from shared servers than from your own computer. It lists options for US stocks, funds and indices. For most other assets the app fills in the price, volatility and dividends, and you choose the strike and expiry.
+No account or key is needed. Yahoo Finance is not an official feed and sometimes refuses requests, more often from shared servers than from your own computer. It lists options for US stocks, funds and indices. For most other assets the site fills in the price, volatility and dividends, and you choose the strike and expiry.
 
-US options trade from 9:30 to 16:00 in New York. Outside those hours most have no bid and ask, so the app falls back to trades made on the day of the asset price and says so.
+US options trade from 9:30 to 16:00 in New York. Outside those hours most have no bid and ask, so the site falls back to trades made on the day of the asset price and says so.
 
 You can also upload an option chain as a CSV file with the columns `expiry_years`, `strike`, `kind`, `bid` and `ask`.
 
@@ -95,7 +107,7 @@ Rates and volatility are yearly decimals, and maturity is in years of 365 days.
 ## How the code is organised
 
 ```
-pricing/    The engine. Knows nothing about the app.
+pricing/    The engine. Knows nothing about the site.
   black_scholes.py   Prices, Greeks and implied volatility in closed form
   tree.py            Leisen-Reimer and Cox-Ross-Rubinstein trees, exercise boundary
   monte_carlo.py     European, American, Asian and barrier options by simulation
@@ -103,20 +115,24 @@ pricing/    The engine. Knows nothing about the app.
   heston.py          Heston prices and calibration
   strategies.py      Positions with several legs
   chain.py           From raw quotes to implied volatilities
-views/      One file for each page
-ui/         Sidebar, charts, market data, export
-tests/      Tests of the engine, the market data and every page
-scripts/    Comparison with QuantLib, example data
+market/     Prices, rates and option chains, with a short memory
+service/    What each page needs, computed from the two above
+api/        The same answers over HTTP, with FastAPI
+web/        The site, in React and TypeScript. The charts are plain SVG.
+tests/      Tests of the engine, the market data and the API
+scripts/    Comparison with QuantLib, example data, answers shipped with the site
 ```
 
 ## Tests
 
 ```bash
-pip install -r requirements-dev.txt
 pytest
+cd web && npm test
 ```
 
-The tests compare the engine with QuantLib and with known identities such as put-call parity. They also open every page with extreme contracts and with simulated market data, including a closed market and an unknown ticker. They never use the network.
+The tests compare the engine with QuantLib and with known identities such as put-call parity. They also ask the API for every page with extreme contracts and with simulated market data, including a closed market and an unknown ticker. They never use the network.
+
+The site ships with the answers for the contract it opens on, so the first numbers appear without waiting for the server. After a change to the engine, `python -m scripts.make_start` writes them again. A test fails if you forget.
 
 ## What it leaves out
 
@@ -129,7 +145,7 @@ This is a tool for learning and research, not investment advice.
 
 ## About
 
-I built the first version in 2025 as a finance student, using AI-assisted development (Claude). The engine and the app were rewritten at the end of 2026, again with Claude, and checked against QuantLib.
+I built the first version in 2025 as a finance student, using AI-assisted development (Claude). The engine was rewritten at the end of 2026, again with Claude, and checked against QuantLib. The site replaced the first Streamlit interface at the same time.
 
 [Portfolio](https://giovanni-portfolio-rho.vercel.app/) · [LinkedIn](https://www.linkedin.com/in/gds-/)
 

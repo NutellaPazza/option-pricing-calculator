@@ -17,8 +17,10 @@ ENV/
 *.swo
 *~
 
-# Streamlit
-.streamlit/secrets.toml
+# Website
+node_modules/
+.vercel/
+.env*
 
 # OS
 .DS_Store

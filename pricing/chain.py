@@ -12,7 +12,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from . import black_scholes
+from . import black_scholes, tree
+from .contract import Contract
 
 REQUIRED_COLUMNS = ("expiry_years", "strike", "kind", "bid", "ask")
 
@@ -53,6 +54,51 @@ def parity_forward(quotes: pd.DataFrame, spot: float, maturity: float, rate: flo
     )
     expiry = _implied_forward(mids["call"], mids["put"], spot, maturity, rate, 0.0)
     return expiry.forward if expiry.from_parity else None
+
+
+def american_spot(
+    quotes: pd.DataFrame, spot: float, maturity: float, rate: float, dividend: float
+) -> float | None:
+    """Asset price at which American calls and puts of one expiry imply the same volatility.
+
+    Quotes can be older than the asset price, and the market can expect other dividends or rates.
+    Both look like a different asset price. Returns None when the difference is too small to tell
+    from the bid-ask spread, or when there are too few quotes.
+    """
+    live = quotes[(quotes["bid"] > 0) & (quotes["ask"] >= quotes["bid"])]
+    live = live.assign(mid=(live["bid"] + live["ask"]) / 2, half=(live["ask"] - live["bid"]) / 2)
+    table = (
+        live.drop_duplicates(["strike", "kind"])
+        .pivot(index="strike", columns="kind", values=["mid", "half"])
+        .dropna()
+    )
+    if len(table) < 3:
+        return None
+    distance = np.abs(np.log(table.index.to_numpy(dtype=float) / spot))
+    near = table.iloc[np.argsort(distance)[:7]]
+    found, doubt = [], []
+    for strike, row in near.iterrows():
+        call, put = float(row["mid", "call"]), float(row["mid", "put"])
+        c = Contract(
+            spot, float(strike), maturity, rate, 0.2, dividend, kind="call", style="american"
+        )
+        volatility = tree.implied_volatility(c, call, steps=101)
+        if not volatility > 0:  # Also skips NaN: this quote fits no volatility.
+            continue
+        for kind, sign in (("call", -1), ("put", 1)):
+            # Remove what early exercise is worth, so that put-call parity holds.
+            american = c.with_(kind=kind, volatility=volatility)
+            european = black_scholes.contract_price(american.with_(style="european"))
+            premium = tree.price(american, 101) - european
+            call += sign * premium
+        found.append((call - put + float(strike) * c.discount) * math.exp(dividend * maturity))
+        doubt.append(float(row["half", "call"] + row["half", "put"]))
+    if len(found) < 3:
+        return None
+    middle = float(np.median(found))
+    if not np.median(doubt) < abs(middle - spot) < 0.1 * spot:
+        return None
+    return middle
 
 
 def implied_volatilities(

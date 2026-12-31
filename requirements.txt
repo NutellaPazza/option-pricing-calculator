@@ -1,8 +1,0 @@
-streamlit>=1.56,<2
-numpy>=2.4
-scipy>=1.17
-pandas>=2.3.3
-plotly>=6.0
-openpyxl>=3.1
-yfinance>=1.9
-requests>=2.31

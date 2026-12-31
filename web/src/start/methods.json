@@ -1,0 +1,1 @@
+{"methods":[{"name":"Black-Scholes","price":10.4505836,"margin":null,"how":"Exact formula"},{"name":"Binomial tree","price":10.4505822,"margin":null,"how":"Leisen-Reimer, 501 steps"},{"name":"Simulation","price":10.4713821,"margin":0.026873534,"how":"Final price, 40,000 paths"}]}
