@@ -17,10 +17,12 @@ GREEK_HELP = {
     "rho": "Change in price when the interest rate rises by one point.",
 }
 
-# Streamlit leaves six empty lines above the title and has no way to make one figure larger.
+# Streamlit leaves six empty lines above the title, uses one gap for rows and columns alike, and
+# has no way to make one figure larger.
 STYLE = """
 <style>
 [data-testid="stMainBlockContainer"] { padding-top: 4.5rem; }
+[data-testid="stHorizontalBlock"] { row-gap: 1rem; }
 .st-key-headline [data-testid="stMetricValue"] { font-size: 2.6rem; font-weight: 600; }
 </style>
 """

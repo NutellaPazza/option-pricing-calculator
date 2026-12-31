@@ -13,6 +13,7 @@ from pricing import black_scholes as bs
 from ui import charts, compute, market_data, text
 from ui.layout import current_contract, header, metrics
 
+MIN_QUOTES = 15  # Three for each of the five Heston parameters.
 SECTIONS = ["Option chain", "One price", "Heston model"]
 
 
@@ -49,27 +50,19 @@ def _one_price(c: Contract) -> None:
 
 
 def _pick_chain(c: Contract) -> market_data.Chain | None:
+    asset = st.session_state.get("asset")
     source = st.segmented_control(
         "Quotes from",
-        ["Example", "Yahoo Finance", "CSV file"],
-        default="Example",
-        key="chain_source",
+        ["Example", "Market", "CSV file"],
+        default="Market" if asset else "Example",
+        key=f"chain_source_{asset.symbol if asset else ''}",
     )
-    if source == "Yahoo Finance":
-        with (
-            st.form("ticker", border=False),
-            st.container(horizontal=True, vertical_alignment="bottom"),
-        ):
-            ticker = st.text_input("Ticker", placeholder="AAPL", max_chars=12, width=180)
-            asked = st.form_submit_button("Get quotes")
-        if asked:
-            st.session_state["ticker_loaded"] = ticker.strip()
-        loaded = st.session_state.get("ticker_loaded")
-        if not loaded:
-            st.caption("Delayed quotes. Bid and ask are often empty while the market is closed.")
+    if source == "Market":
+        if asset is None:
+            st.info("Choose a stock, ETF or index in the sidebar to load its option chain.")
             return None
-        with st.spinner("Asking Yahoo Finance"):
-            return market_data.from_yahoo(loaded)
+        with st.spinner("Getting the option chain"):
+            return market_data.option_chain(asset, c.rate)
     if source == "CSV file":
         file = st.file_uploader(
             "Option chain",
@@ -142,8 +135,11 @@ def _chain(c: Contract) -> None:
         st.warning(str(error))
         return
     fitted = _liquid(table)
-    if len(fitted) < 5:
-        st.warning("Too few usable quotes to fit a model. Try a more traded asset.")
+    if len(fitted) < MIN_QUOTES:
+        st.warning(
+            f"Only {len(fitted)} usable quotes, and the model needs at least {MIN_QUOTES}. "
+            "Try a more traded asset."
+        )
         return
     result = compute.calibrate(fitted, chain.spot)
     p = result.parameters

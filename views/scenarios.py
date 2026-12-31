@@ -10,8 +10,12 @@ from ui import charts, compute, text
 from ui.layout import current_contract, header, metrics
 
 
-def _cell(value: float) -> str:
-    return f"{value:,.0f}" if abs(value) >= 1000 else f"{value:,.2f}"
+def _cells(values: np.ndarray) -> list[list[str]]:
+    """The same number of decimals everywhere, few enough to fit a cell on a phone."""
+    largest = float(np.max(np.abs(values)))
+    decimals = 0 if largest >= 100 else 1 if largest >= 10 else 2
+    rounded = np.round(values, decimals) + 0.0  # Adding zero turns -0.0 into 0.0.
+    return [[f"{v:,.{decimals}f}" for v in row] for row in rounded]
 
 
 def _heatmap(c: Contract, value: float) -> None:
@@ -27,7 +31,7 @@ def _heatmap(c: Contract, value: float) -> None:
         )
         reach = st.slider("Price range (±%)", 5, 60, 20, 5, width=220)
 
-    moves = np.linspace(-reach, reach, 9) / 100
+    moves = np.linspace(-reach, reach, 7) / 100
     spots = c.spot * (1 + moves)
     if against == "Days passed":
         total = c.maturity * 365
@@ -56,7 +60,7 @@ def _heatmap(c: Contract, value: float) -> None:
             "Asset price",
             y_title,
             signed,
-            [[_cell(v) for v in row] for row in values],
+            _cells(values),
         ),
         "scenario_heatmap",
     )

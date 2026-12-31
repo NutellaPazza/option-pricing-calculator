@@ -7,7 +7,17 @@ import logging
 import streamlit as st
 
 from ui.sidebar import contract_inputs
-from views import exercise, exotics, greeks, method, price, scenarios, strategies, volatility
+from views import (
+    exercise,
+    exotics,
+    greeks,
+    market,
+    method,
+    price,
+    scenarios,
+    strategies,
+    volatility,
+)
 
 log = logging.getLogger("app")
 
@@ -25,6 +35,7 @@ st.set_page_config(
 
 PAGES = [
     st.Page(price.render, title="Price", url_path="price", default=True),
+    st.Page(market.render, title="Market", url_path="market"),
     st.Page(greeks.render, title="Greeks", url_path="greeks"),
     st.Page(scenarios.render, title="Scenarios", url_path="scenarios"),
     st.Page(strategies.render, title="Strategies", url_path="strategies"),

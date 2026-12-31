@@ -135,3 +135,30 @@ def calibrate(table: pd.DataFrame, spot: float) -> heston.Calibration:
         table["rate"].to_numpy(),
         table["dividend"].to_numpy(),
     )
+
+
+def implied_volatility(contract: Contract, price: float) -> float:
+    """NaN when no volatility gives this price."""
+    c = contract
+    if c.style == "american":
+        return tree.implied_volatility(c, price)
+    return float(
+        bs.implied_volatility(price, c.spot, c.strike, c.maturity, c.rate, c.dividend, c.kind)
+    )
+
+
+@st.cache_data(max_entries=50, show_spinner=False)
+def against_market(
+    contract: Contract, strikes: Sequence[float], prices: Sequence[float]
+) -> pd.DataFrame:
+    """Model price and implied volatility at each strike, next to what the market asks."""
+    contracts = [contract.with_(strike=float(k)) for k in strikes]
+    return pd.DataFrame(
+        {
+            "model": [
+                bs.contract_price(c) if c.style == "european" else tree.price(c, 201)
+                for c in contracts
+            ],
+            "iv": [implied_volatility(c, float(q)) for c, q in zip(contracts, prices, strict=True)],
+        }
+    )

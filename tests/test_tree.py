@@ -92,3 +92,16 @@ def test_exercised_option_has_the_greeks_of_the_stock():
     deep = Contract(40, 100, 1.0, 0.08, 0.2, 0.0, "put", "american")
     result = tree.solve(deep)
     assert (result.price, result.delta, result.gamma, result.theta) == (60, -1, 0, 0)
+
+
+@pytest.mark.parametrize("kind", ["call", "put"])
+@pytest.mark.parametrize("strike", [80, 100, 120])
+def test_american_implied_volatility_round_trip(kind, strike):
+    c = Contract(100, strike, 0.5, 0.04, 0.32, 0.02, kind, "american")
+    assert tree.implied_volatility(c, tree.price(c, 201)) == pytest.approx(0.32, abs=1e-4)
+
+
+def test_american_implied_volatility_refuses_impossible_prices():
+    c = Contract(100, 120, 0.5, 0.04, 0.3, kind="put", style="american")
+    assert np.isnan(tree.implied_volatility(c, 19.0))  # Below immediate exercise.
+    assert np.isnan(tree.implied_volatility(c, 500.0))

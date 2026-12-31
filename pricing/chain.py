@@ -44,6 +44,17 @@ def _implied_forward(
     return Expiry(maturity, forward, rate, implied_dividend, True)
 
 
+def parity_forward(quotes: pd.DataFrame, spot: float, maturity: float, rate: float) -> float | None:
+    """Forward price that calls and puts of one expiry agree on, or None with too few quotes."""
+    live = quotes[(quotes["bid"] > 0) & (quotes["ask"] >= quotes["bid"])]
+    middle = live.assign(mid=(live["bid"] + live["ask"]) / 2).drop_duplicates(["strike", "kind"])
+    mids = middle.pivot(index="strike", columns="kind", values="mid").reindex(
+        columns=["call", "put"]
+    )
+    expiry = _implied_forward(mids["call"], mids["put"], spot, maturity, rate, 0.0)
+    return expiry.forward if expiry.from_parity else None
+
+
 def implied_volatilities(
     chain: pd.DataFrame,
     spot: float,

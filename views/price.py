@@ -122,13 +122,7 @@ def render() -> None:
             ),
             hide_index=True,
         )
-        st.caption(
-            ". ".join(
-                f"{row.Method}: {row.How[0].lower() + row.How[1:] if not row.How.startswith('Leisen') else row.How}"
-                for row in table.itertuples()
-            )
-            + "."
-        )
+        st.caption(" · ".join(f"{row.Method}: {row.How}" for row in table.itertuples()))
         if c.style == "american":
             st.caption(
                 "The difference is from the tree. Simulation finds a good exercise rule, never a "

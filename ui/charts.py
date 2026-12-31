@@ -149,6 +149,21 @@ def profit(
     return figure
 
 
+def history(closes: pd.Series, strike: float, currency: str) -> go.Figure:
+    """One year of closing prices, with the strike as a reference."""
+    p = palette()
+    figure = _figure(p, "", f"Close ({currency})" if currency else "Close", height=340)
+    _line(figure, closes.index.tz_localize(None), closes.to_numpy(), "Close", p.accent)
+    figure.add_hline(
+        y=strike,
+        line={"color": p.faint, "width": 1, "dash": "dot"},
+        annotation={"text": "Strike", "font": {"color": p.muted, "size": 12}},
+        annotation_position="top left",
+    )
+    figure.update_layout(showlegend=False, margin={"l": 8, "r": 16, "t": 12, "b": 8})
+    return figure
+
+
 def curve(
     x: np.ndarray,
     y: np.ndarray,

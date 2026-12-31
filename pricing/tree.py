@@ -14,7 +14,7 @@ from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.optimize import isotonic_regression
+from scipy.optimize import brentq, isotonic_regression
 
 from .contract import DAYS_PER_YEAR, Contract
 
@@ -158,6 +158,19 @@ def solve(contract: Contract, steps: int = DEFAULT_STEPS, method: TreeMethod = "
 
 def price(contract: Contract, steps: int = DEFAULT_STEPS, method: TreeMethod = "lr") -> float:
     return _roll_back(contract, _lattice(contract, steps, method), lambda *_: None)
+
+
+def implied_volatility(contract: Contract, target: float, steps: int = 201) -> float:
+    """Volatility at which the tree gives this price, or NaN when none does."""
+
+    def gap(volatility: float) -> float:
+        return price(contract.with_(volatility=volatility), steps) - target
+
+    low, high = 0.01, 5.0
+    # At the lowest volatility an option is worth its floor: there every volatility looks the same.
+    if not math.isfinite(target) or gap(low) >= -1e-9 * contract.spot or gap(high) <= 0:
+        return math.nan
+    return float(brentq(gap, low, high, xtol=1e-6))
 
 
 def greeks(
