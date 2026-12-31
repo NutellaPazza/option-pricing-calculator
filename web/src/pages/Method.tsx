@@ -113,7 +113,9 @@ export function Method() {
       </p>
       <p>
         Outside trading hours most options have no bid and ask. The site then uses the last trade, but only if it was made on the
-        day of the asset price. Yahoo Finance is not an official source and can stop answering: every input can still be typed by
+        day of the asset price. Option quotes arrive later than the price of the asset. When calls and puts together point to a
+        different asset price, by more than their bid-ask spread can explain, the Market page uses that one and says so. Yahoo
+        Finance is not an official source and can stop answering: every input can still be typed by
         hand.
       </p>
 

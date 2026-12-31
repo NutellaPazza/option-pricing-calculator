@@ -4,7 +4,7 @@ Type a ticker and see what its options are worth. The site downloads the price, 
 
 The pricing engine is a small Python package that works without the site. Its results are checked against [QuantLib](https://www.quantlib.org/).
 
-![The Market page with Apple: one year of prices, the last trade of a listed call, the model price and the implied volatility](docs/images/market.png)
+![The Market page with SPY: one year of prices, the bid and ask of a listed call, the model price and the implied volatility](docs/images/market.png)
 
 ## Run it
 

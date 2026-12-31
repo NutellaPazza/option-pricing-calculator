@@ -4,7 +4,7 @@ import { ask, Refusal, type Result, useData } from "../api.ts";
 import { Lines } from "../charts/Lines.tsx";
 import { Surface } from "../charts/Surface.tsx";
 import { inputs } from "../contract.ts";
-import { days, fixed, money, moment, percent, precise, signed } from "../format.ts";
+import { days, fixed, money, percent, precise, signed } from "../format.ts";
 import { useApp } from "../state.ts";
 import { Choice, Figures, Loaded, Notice, NumberField, Slider, useKept } from "../ui.tsx";
 import { Head } from "./Head.tsx";
@@ -92,6 +92,7 @@ function Fitted({ chain }: { chain: Chain }) {
   const smile = chain.smiles[at]!;
   const p = chain.parameters;
   const example = chain.source === "Example";
+  const listed = !example && chain.source !== "Your file";
   const isIndex = chain.source.startsWith("^");
   return (
     <>
@@ -108,8 +109,8 @@ function Fitted({ chain }: { chain: Chain }) {
           series={[{ name: "Heston", x: smile.fit.strike, y: hundred(smile.fit.vol), tone: "accent" }]}
         />
         <p className="hint">
-          {chain.source}, asset price {money(chain.spot)}{isIndex ? ", read from the options because the index stands still when its market is closed" : chain.time && `, ${moment(chain.time)}`}. Dividend yield {percent(smile.dividend, 2)},{" "}
-          {smile.from_parity ? "the one that makes calls and puts agree at the rate used" : "taken from the inputs, because too few calls and puts share a strike"}.
+          {chain.source}, asset price {money(chain.spot)}{listed && ", the one the options are built on"}. Forward price {money(smile.forward)},{" "}
+          {smile.from_parity ? "the one on which calls and puts agree" : "worked out from the inputs, because too few calls and puts share a strike"}.
           {" "}Rate {example ? "4.00%" : percent(c.rate / 100, 2)}.{!isIndex && " American quotes are read as European, a small error away from the money."}
         </p>
       </section>

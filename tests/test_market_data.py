@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from api.index import app
 from market import cache, data
 from market.data import MarketDataError
+from pricing import Contract, chain, tree
 from pricing import black_scholes as bs
 from pricing.chain import REQUIRED_COLUMNS
 
@@ -233,6 +234,16 @@ def test_market_uses_the_price_the_index_options_are_built_on(yahoo):
     assert found["spot"] == pytest.approx(196, abs=0.1)
 
 
+@pytest.mark.parametrize("shift", [0.0, 0.05, -3.0, 3.0])
+def test_late_stock_quotes_reveal_their_own_price(yahoo, shift):
+    """Yahoo sends the stock price at once and the options about 15 minutes later."""
+    yahoo.options_spot = 200 + shift
+    listed = data.option_quotes("AAPL", data.today() + timedelta(days=30))
+    found = data.spot_in_options(listed, 30 / 365, 0.04, 0.01)
+    # Half a spread of 1% around premiums near 7 is about 0.14: less than that proves nothing.
+    assert found == pytest.approx(200 + (shift if abs(shift) > 1 else 0), abs=0.1)
+
+
 def test_unlisted_strike(yahoo):
     query = CONTRACT | {"strike": 211}
     assert ask("market", **query, symbol="AAPL", expiry=in_days(30)).json()["contract"] is None
@@ -326,3 +337,15 @@ def test_csv_headers_are_forgiving():
 def test_bad_csv_is_explained(content, message):
     with pytest.raises(MarketDataError, match=message):
         data.from_csv(io.BytesIO(content), 100.0)
+
+
+@pytest.mark.parametrize("dividend", [0.0, 0.06])
+def test_american_quotes_give_back_the_price_they_were_made_with(dividend):
+    rows = []
+    for strike in range(85, 120, 5):
+        for kind in ("call", "put"):
+            c = Contract(102, strike, 1.0, 0.05, 0.25, dividend, kind=kind, style="american")
+            fair = tree.price(c)
+            rows.append({"strike": strike, "kind": kind, "bid": fair - 0.02, "ask": fair + 0.02})
+    found = chain.american_spot(pd.DataFrame(rows), 100, 1.0, 0.05, dividend)
+    assert found == pytest.approx(102, abs=0.1)

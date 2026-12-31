@@ -79,8 +79,9 @@ function Listed({ asset }: { asset: Asset }) {
             <h2>This contract</h2>
             {Math.abs(c.spot / m.spot - 1) > 0.001 && (
               <p className="hint">
-                The options are priced with the asset at {money(m.spot)}, not at the {money(c.spot)} in the inputs. This section
-                uses {money(m.spot)}.
+                Calls and puts agree on an asset price of {money(m.spot)}, not on the {money(c.spot)} in the inputs. Option quotes
+                arrive later than the asset price, and the market may expect other dividends or rates. This section uses{" "}
+                {money(m.spot)}.
               </p>
             )}
             <Contract market={m} />

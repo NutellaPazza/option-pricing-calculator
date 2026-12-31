@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
-from pricing.chain import REQUIRED_COLUMNS, parity_forward
+from pricing.chain import REQUIRED_COLUMNS, american_spot, parity_forward
 
 from .cache import remember
 
@@ -285,11 +285,11 @@ def _listed_expiries(symbol: str) -> tuple[date, ...]:
 def spot_in_options(chain: Chain, maturity: float, rate: float, dividend: float) -> float:
     """Asset price the options are built on.
 
-    Index options trade for hours while the index stands still, and only put-call parity shows
-    where the market has moved. Parity is exact only without early exercise.
+    Index options trade for hours while the index stands still. Quotes of stock options arrive
+    later than the price of the stock. In both cases only calls and puts together show it.
     """
-    if not chain.source.startswith("^"):  # Yahoo's mark for an index.
-        return chain.spot
+    if not chain.source.startswith("^"):  # Yahoo's mark for an index, with European options.
+        return american_spot(chain.quotes, chain.spot, maturity, rate, dividend) or chain.spot
     forward = parity_forward(chain.quotes, chain.spot, maturity, rate)
     return forward * math.exp((dividend - rate) * maturity) if forward else chain.spot
 
