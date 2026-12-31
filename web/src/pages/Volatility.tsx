@@ -92,6 +92,7 @@ function Fitted({ chain }: { chain: Chain }) {
   const smile = chain.smiles[at]!;
   const p = chain.parameters;
   const example = chain.source === "Example";
+  const index = chain.source.startsWith("^");
   return (
     <>
       <section>
@@ -107,9 +108,9 @@ function Fitted({ chain }: { chain: Chain }) {
           series={[{ name: "Heston", x: smile.fit.strike, y: hundred(smile.fit.vol), tone: "accent" }]}
         />
         <p className="hint">
-          {chain.source}, asset price {money(chain.spot)}{chain.time && `, ${moment(chain.time)}`}. Dividend yield {percent(smile.dividend, 2)},{" "}
+          {chain.source}, asset price {money(chain.spot)}{index ? ", read from the options because the index stands still when its market is closed" : chain.time && `, ${moment(chain.time)}`}. Dividend yield {percent(smile.dividend, 2)},{" "}
           {smile.from_parity ? "the one that makes calls and puts agree at the rate used" : "taken from the inputs, because too few calls and puts share a strike"}.
-          {" "}Rate {example ? "4.00%" : percent(c.rate / 100, 2)}.{!chain.source.startsWith("^") && " American quotes are read as European, a small error away from the money."}
+          {" "}Rate {example ? "4.00%" : percent(c.rate / 100, 2)}.{!index && " American quotes are read as European, a small error away from the money."}
         </p>
       </section>
       <section>
