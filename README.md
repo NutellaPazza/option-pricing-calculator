@@ -2,6 +2,8 @@
 
 Type a ticker and see what its options are worth. The site downloads the price, dividends, interest rate and listed contracts, prices them with independent methods (a binomial tree, simulation and, for European options, Black-Scholes) and shows where the market disagrees. You can also type every number by hand.
 
+**Try it:** https://option-pricing-calculator-chi.vercel.app/
+
 The pricing engine is a small Python package that works without the site. Its results are checked against [QuantLib](https://www.quantlib.org/).
 
 ![The Market page with SPY: one year of prices, the bid and ask of a listed call, the model price and the implied volatility](docs/images/market.png)
@@ -27,7 +29,7 @@ npm run dev
 
 The site opens at `http://localhost:5173`. The address bar holds the current contract, so you can send it as a link. If the contract is on a listed asset, the link keeps the contract and the volatility and downloads fresh prices, dividends and rates.
 
-To put it online, import the repository in [Vercel](https://vercel.com/). The settings are in [vercel.json](vercel.json).
+To put your own copy online, import the repository in [Vercel](https://vercel.com/). The settings are in [vercel.json](vercel.json).
 
 ## What you can do
 
