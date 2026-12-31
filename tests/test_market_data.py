@@ -9,19 +9,16 @@ import numpy as np
 import pandas as pd
 import pytest
 import yfinance
+from fastapi.testclient import TestClient
 
+from api.index import app
+from market import cache, data
+from market.data import MarketDataError
 from pricing import black_scholes as bs
 from pricing.chain import REQUIRED_COLUMNS
-from ui import market_data
-from ui.market_data import MarketDataError
 
-from .test_app import PAGES, assert_healthy
-from .test_app import open_page as open_with
-
-
-def open_page(page, asset, **link):
-    """Open a link that names an asset, with nothing else unless given."""
-    return open_with(page, link={"asset": asset, **link})
+client = TestClient(app)
+SAMPLE = data.SAMPLE_PATH.read_bytes()
 
 
 class FakeYahoo:
@@ -30,6 +27,7 @@ class FakeYahoo:
     spot, rate, dividend, volatility = 200.0, 0.04, 0.01, 0.3
     days = (0, 3, 30, 60, 90, 1000)
     live = True
+    traded = None
     options_spot = spot
 
     def __init__(self, symbol):
@@ -53,7 +51,7 @@ class FakeYahoo:
     def options(self):
         if self.symbol == "NOOPT":
             return ()
-        return tuple((market_data.today() + timedelta(days=d)).isoformat() for d in self.days)
+        return tuple((data.today() + timedelta(days=d)).isoformat() for d in self.days)
 
     def history(self, period, auto_adjust=True):
         index = pd.date_range(end="2026-12-30", periods=252, freq="B", tz="America/New_York")
@@ -63,7 +61,7 @@ class FakeYahoo:
         return pd.DataFrame({"Close": self.spot * np.exp(np.cumsum(returns))}, index=index)
 
     def option_chain(self, day):
-        maturity = max((date.fromisoformat(day) - market_data.today()).days, 1) / 365
+        maturity = max((date.fromisoformat(day) - data.today()).days, 1) / 365
         strikes = np.arange(150.0, 251.0, 5)
         sides = {}
         for kind in ("call", "put"):
@@ -82,12 +80,12 @@ class FakeYahoo:
                     "bid": fair * 0.99 if self.live else 0.0,
                     "ask": fair * 1.01 if self.live else 0.0,
                     "lastPrice": fair,
-                    "lastTradeDate": pd.Timestamp.now("UTC"),
+                    "lastTradeDate": self.traded or pd.Timestamp.now("UTC"),
                     "volume": 1,
                     "openInterest": 1,
                 }
             )
-        return SimpleNamespace(**sides, underlying={"regularMarketPrice": self.spot})
+        return SimpleNamespace(**sides, underlying=self.info)
 
 
 @pytest.fixture
@@ -106,33 +104,34 @@ def yahoo(monkeypatch):
 
 
 def clear_caches():
-    market_data.find_asset.clear()
-    market_data.option_quotes.clear()
-    market_data._yield_curve.clear()
+    data.find_asset.clear()
+    data.option_quotes.clear()
+    data._listed_expiries.clear()
+    data._yield_curve.clear()
 
 
 def test_asset_is_read(yahoo):
-    asset = market_data.find_asset("aapl")
+    asset = data.find_asset("aapl")
     assert (asset.symbol, asset.spot, asset.is_index) == ("AAPL", 200, False)
     assert asset.dividend == pytest.approx(math.log(1.01))
     # Returns of plus and minus 1% a day, about 261 working days a year.
     assert asset.volatility() == pytest.approx(0.01 * math.sqrt(261), rel=0.01)
-    assert min(asset.expiries) > market_data.today()
+    assert min(asset.expiries) > data.today()
 
 
 def test_company_name_finds_the_ticker(yahoo):
-    assert market_data.find_asset("apple company").symbol == "AAPL"
+    assert data.find_asset("apple company").symbol == "AAPL"
 
 
 def test_index_takes_the_dividend_of_its_fund(yahoo):
-    asset = market_data.find_asset("^GSPC")
+    asset = data.find_asset("^GSPC")
     assert (asset.symbol, asset.is_index) == ("^SPX", True)
     assert asset.dividend == pytest.approx(math.log(1.01))
 
 
 def test_unknown_name_is_explained(yahoo):
     with pytest.raises(MarketDataError, match="Nothing found for “nope”"):
-        market_data.find_asset("nope")
+        data.find_asset("nope")
 
 
 def test_network_failure_is_explained(monkeypatch):
@@ -142,20 +141,20 @@ def test_network_failure_is_explained(monkeypatch):
     monkeypatch.setattr(yfinance, "Ticker", broken)
     clear_caches()
     with pytest.raises(MarketDataError, match="did not answer") as caught:
-        market_data.find_asset("AAPL")
+        data.find_asset("AAPL")
     assert "10054" not in str(caught.value)
 
 
 def test_interest_rate(yahoo):
     # A 4% bank discount over 91 days, and a 4% half-yearly yield, both made continuous.
     bill = -math.log(1 - 0.04 * 91 / 360) * 365 / 91
-    assert market_data.interest_rate("USD", 0.1) == pytest.approx(bill)
-    assert market_data.interest_rate("USD", 5) == pytest.approx(2 * math.log(1.02))
-    assert market_data.interest_rate("XYZ", 1) is None
+    assert data.interest_rate("USD", 0.1) == pytest.approx(bill)
+    assert data.interest_rate("USD", 5) == pytest.approx(2 * math.log(1.02))
+    assert data.interest_rate("XYZ", 1) is None
 
 
 def test_chain_skips_dates_too_near_or_too_far(yahoo):
-    chain = market_data.option_chain(market_data.find_asset("AAPL"), 0.04)
+    chain = data.option_chain("AAPL", 0.04, 0.01)
     assert sorted((chain.quotes["expiry_years"] * 365).round().unique()) == [30, 60, 90]
     assert set(REQUIRED_COLUMNS) <= set(chain.quotes.columns)
 
@@ -163,85 +162,156 @@ def test_chain_skips_dates_too_near_or_too_far(yahoo):
 def test_closed_market_is_explained(yahoo):
     yahoo.live = False
     with pytest.raises(MarketDataError, match="New York"):
-        market_data.option_chain(market_data.find_asset("AAPL"), 0.04)
+        data.option_chain("AAPL", 0.04, 0.01)
 
 
 def test_index_options_show_where_the_market_moved(yahoo):
     yahoo.options_spot = 196.0
-    chain = market_data.option_chain(market_data.find_asset("^SPX"), 0.04)
+    chain = data.option_chain("^SPX", 0.04, 0.01)
     assert chain.spot == pytest.approx(196, abs=0.1)
 
 
-def test_asset_fills_every_input(yahoo):
-    app = open_page("market", asset="AAPL")
-    contract = app.session_state["contract"]
-    assert contract.style == "american"
-    assert (contract.spot, contract.strike) == (200, 200)
-    assert contract.maturity == pytest.approx(30 / 365)
-    assert contract.volatility == pytest.approx(0.01 * math.sqrt(261), rel=0.01)
-    assert contract.rate == pytest.approx(0.0406, abs=0.001)
-    assert_healthy(app)
+def ask(route, **query):
+    return client.get(f"/api/{route}", params=query)
 
 
-def test_market_price_gives_back_its_volatility(yahoo):
-    app = open_page("market", asset="AAPL", strike=210, style="european")
-    shown = {m.label: m.value for m in app.metric}
-    assert shown["Implied volatility"] in ("29.9%", "30.0%", "30.1%")
-    next(b for b in app.button if b.label.startswith("Use ")).click().run()
-    assert app.session_state["contract"].volatility == pytest.approx(0.3, abs=0.002)
-    shown = {m.label: m.value for m in app.metric}
-    assert float(shown["Model minus market"]) == pytest.approx(0, abs=0.01)
+CONTRACT = {"spot": 200, "strike": 210, "days": 30, "vol": 25, "rate": 4, "yield": 1}
 
 
-def test_link_keeps_the_contract_and_refreshes_the_market(yahoo):
-    expiry = (market_data.today() + timedelta(days=60)).isoformat()
-    app = open_page("price", asset="AAPL", strike=180, expiry=expiry, kind="put", spot=999)
-    contract = app.session_state["contract"]
-    assert (contract.kind, contract.strike, contract.spot) == ("put", 180, 200)
-    assert contract.maturity == pytest.approx(60 / 365)
+def in_days(days):
+    return (data.today() + timedelta(days=days)).isoformat()
 
 
-def test_link_keeps_a_chosen_volatility(yahoo):
-    app = open_page("market", asset="AAPL", strike=210, style="european")
-    next(b for b in app.button if b.label.startswith("Use ")).click().run()
-    chosen = app.session_state["contract"].volatility
-    link = {k: v[0] if isinstance(v, list) else v for k, v in app.query_params.items()}
-    reopened = open_with("price", link=link)
-    assert reopened.session_state["contract"].volatility == pytest.approx(chosen)
+def test_asset_answer_fills_every_input(yahoo):
+    found = ask("asset", query="AAPL").json()
+    assert (found["symbol"], found["spot"], found["is_index"]) == ("AAPL", 200, False)
+    assert found["volatility"]["year"] == pytest.approx(0.01 * math.sqrt(261), rel=0.01)
+    assert found["rate_source"] == "US Treasury yields"
+    assert [e["days"] for e in found["expiries"]] == [3, 30, 60, 90, 1000]
+    assert all(e["rate"] == pytest.approx(0.0406, abs=0.001) for e in found["expiries"])
 
 
-def test_leaving_the_asset_keeps_the_numbers(yahoo):
-    app = open_page("price", asset="AAPL")
-    before = app.session_state["contract"]
-    app.sidebar.selectbox[0].set_value(None).run()
-    assert_healthy(app)
-    assert app.session_state["contract"] == before
+def test_asset_without_options(yahoo):
+    assert ask("asset", query="NOOPT").json()["expiries"] == []
 
 
-def test_reset_leaves_the_asset(yahoo):
-    app = open_page("price", asset="AAPL")
-    next(b for b in app.button if b.label == "Reset").click().run()
-    assert app.session_state["asset"] is None
-    assert app.session_state["contract"].spot == 100
+def test_strikes(yahoo):
+    found = ask("strikes", symbol="AAPL", expiry=in_days(30)).json()
+    assert found["call"] == found["put"] == list(range(150, 251, 5))
 
 
-def test_asset_without_options_asks_for_a_strike(yahoo):
-    app = open_page("market", asset="NOOPT")
-    assert_healthy(app)
-    assert "Strike price" in [n.label for n in app.sidebar.number_input]
+@pytest.mark.parametrize("style", ["european", "american"])
+def test_market_price_gives_back_its_volatility(yahoo, style):
+    found = ask("market", **CONTRACT, style=style, symbol="AAPL", expiry=in_days(30)).json()
+    assert found["contract"]["quoted"]
+    assert found["contract"]["implied"] == pytest.approx(0.3, abs=0.002)
+    assert all(row["implied"] == pytest.approx(0.3, abs=0.02) for row in found["rows"])
+    again = CONTRACT | {"vol": 100 * found["contract"]["implied"]}
+    found = ask("market", **again, style=style, symbol="AAPL", expiry=in_days(30)).json()
+    assert found["contract"]["model"] == pytest.approx(found["contract"]["price"], abs=0.001)
 
 
-@pytest.mark.parametrize("live", [True, False])
-@pytest.mark.parametrize("symbol", ["AAPL", "^SPX", "nope"])
-@pytest.mark.parametrize("page", PAGES)
-def test_every_page_survives_market_data(yahoo, page, symbol, live):
-    yahoo.live = live
-    assert_healthy(open_page(page, asset=symbol))
+def test_closed_market_falls_back_to_trades_of_the_day(yahoo):
+    yahoo.live = False
+    found = ask("market", **CONTRACT, symbol="AAPL", expiry=in_days(30)).json()
+    contract = found["contract"]
+    assert (contract["quoted"], contract["current"]) == (False, True)
+    assert contract["implied"] == pytest.approx(0.3, abs=0.002)
+    assert all(row["bid"] is None for row in found["rows"])
+
+
+def test_old_trades_are_not_compared(yahoo):
+    yahoo.live, yahoo.traded = False, pd.Timestamp("2026-01-05", tz="UTC")
+    found = ask("market", **CONTRACT, symbol="AAPL", expiry=in_days(30)).json()
+    assert found["contract"]["implied"] is None
+    assert found["rows"] == []
+
+
+def test_market_uses_the_price_the_index_options_are_built_on(yahoo):
+    yahoo.options_spot = 196.0
+    found = ask("market", **CONTRACT, symbol="^SPX", expiry=in_days(30)).json()
+    assert found["spot"] == pytest.approx(196, abs=0.1)
+
+
+def test_unlisted_strike(yahoo):
+    query = CONTRACT | {"strike": 211}
+    assert ask("market", **query, symbol="AAPL", expiry=in_days(30)).json()["contract"] is None
+
+
+def test_chain_is_fitted(yahoo):
+    found = ask("chain", **CONTRACT, symbol="AAPL").json()
+    assert [smile["days"] for smile in found["smiles"]] == [30, 60, 90]
+    assert found["error"] < 0.005
+    assert found["time"] is not None
+
+
+@pytest.mark.parametrize(
+    ("route", "query", "status", "message"),
+    [
+        ("asset", {"query": "nope"}, 404, "Nothing found"),
+        ("chain", {"symbol": "NOOPT"} | CONTRACT, 404, "no options"),
+        ("asset", {"query": ""}, 422, "missing or cannot be read"),
+    ],
+)
+def test_refusals(yahoo, route, query, status, message):
+    answer = ask(route, **query)
+    assert answer.status_code == status
+    assert message in answer.json()["message"]
+
+
+def test_closed_market_has_a_status_the_cdn_understands(yahoo):
+    yahoo.live = False
+    answer = ask("chain", symbol="AAPL", **CONTRACT)
+    assert answer.status_code == 503
+    assert "New York" in answer.json()["message"]
+
+
+def test_uploaded_chain_is_fitted():
+    answer = client.post("/api/chain", params=CONTRACT | {"spot": 100}, content=SAMPLE)
+    assert answer.json()["source"] == "Your file"
+
+
+@pytest.mark.parametrize(
+    ("content", "status", "message"),
+    [
+        (b"strike,bid\n100,5\n", 422, "expiry_years, kind, ask"),
+        (
+            b"expiry_years,strike,kind,bid,ask\n0.5,100,call,5,5.2\n",
+            422,
+            "No quote in this chain has a usable bid",
+        ),
+        (b"0" * 2_000_001, 413, "2 MB"),
+    ],
+)
+def test_bad_uploads_are_explained(content, status, message):
+    answer = client.post("/api/chain", params=CONTRACT, content=content)
+    assert answer.status_code == status
+    assert message in answer.json()["message"]
+
+
+def test_last_good_answer_survives_a_failure(monkeypatch):
+    clock, broken = [0.0], [False]
+    monkeypatch.setattr(cache.time, "time", lambda: clock[0])
+
+    @cache.remember(seconds=60)
+    def fetch(name):
+        if broken[0]:
+            raise ConnectionError
+        return clock[0]
+
+    assert fetch("a") == 0
+    clock[0], broken[0] = 30, True
+    assert fetch("a") == 0
+    clock[0] = 3600
+    assert fetch("a") == 0
+    clock[0] = 2 * 24 * 3600
+    with pytest.raises(ConnectionError):
+        fetch("a")
 
 
 def test_csv_headers_are_forgiving():
     file = io.BytesIO(b" Expiry_Years,STRIKE,Kind,bid,ask\n0.5,100,call,5,5.2\n")
-    chain = market_data.from_csv(file, 100.0)
+    chain = data.from_csv(file, 100.0)
     assert chain.quotes.loc[0, "strike"] == 100
 
 
@@ -255,4 +325,4 @@ def test_csv_headers_are_forgiving():
 )
 def test_bad_csv_is_explained(content, message):
     with pytest.raises(MarketDataError, match=message):
-        market_data.from_csv(io.BytesIO(content), 100.0)
+        data.from_csv(io.BytesIO(content), 100.0)

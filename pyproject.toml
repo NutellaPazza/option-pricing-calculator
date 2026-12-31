@@ -1,10 +1,36 @@
 [project]
 name = "option-pricing-calculator"
-version = "2.0.0"
-description = "Option pricing engine and Streamlit app, checked against QuantLib"
+version = "3.0.0"
+description = "Option pricing engine and website, checked against QuantLib"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 license = "MIT"
+dependencies = [
+    "fastapi>=0.115",
+    "numpy>=2.4",
+    "scipy>=1.17",
+    "pandas>=2.3.3",
+    "openpyxl>=3.1",
+    "yfinance>=1.9",
+    "requests>=2.31",
+]
+
+[project.optional-dependencies]
+dev = [
+    "uvicorn>=0.30",
+    "httpx>=0.27",
+    "QuantLib>=1.33",
+    "pytest>=8.0",
+    "ruff>=0.8",
+    "mypy>=1.13",
+]
+
+# The website runs from this folder: installing it only brings in the libraries above.
+[tool.setuptools]
+packages = []
+
+[tool.uv]
+package = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -13,12 +39,12 @@ filterwarnings = ["error::RuntimeWarning"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "NPY", "RUF", "PT"]
 ignore = ["NPY002", "RUF001", "RUF002", "RUF003", "PT011"]
 
 [[tool.mypy.overrides]]
-module = ["pandas.*", "scipy.*"]
+module = ["pandas.*", "scipy.*", "openpyxl.*", "yfinance.*", "QuantLib.*"]
 ignore_missing_imports = true

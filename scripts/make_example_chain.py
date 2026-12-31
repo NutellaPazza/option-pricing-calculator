@@ -5,9 +5,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from market.data import SAMPLE_DIVIDEND as DIVIDEND
+from market.data import SAMPLE_RATE as RATE
+from market.data import SAMPLE_SPOT as SPOT
 from pricing import heston
 
-SPOT, RATE, DIVIDEND = 100.0, 0.04, 0.012
 PARAMETERS = heston.HestonParameters(0.045, 0.06, 1.8, 0.75, -0.65)
 
 

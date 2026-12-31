@@ -1,0 +1,12 @@
+{
+  "price?spot=100&strike=100&days=365&vol=20&rate=5&yield=0&kind=call&style=european": "price",
+  "methods?spot=100&strike=100&days=365&vol=20&rate=5&yield=0&kind=call&style=european&steps=501&paths=40000&seed=0": "methods",
+  "greeks?spot=100&strike=100&days=365&vol=20&rate=5&yield=0&kind=call&style=european": "greeks",
+  "scenarios?spot=100&strike=100&days=365&vol=20&rate=5&yield=0&kind=call&style=european&against=volatility&reach=20": "scenarios",
+  "explain?spot=100&strike=100&days=365&vol=20&rate=5&yield=0&kind=call&style=european&move=5&shift=2&passed=7": "explain",
+  "presets?spot=100": "presets",
+  "strategy?spot=100&strike=100&days=365&vol=20&rate=5&yield=0&kind=call&style=european&legs=put:1:90,put:-1:95,call:-1:105,call:1:110&passed=0": "strategy",
+  "exercise?spot=100&strike=100&days=365&vol=20&rate=5&yield=0&kind=call&style=european": "exercise",
+  "barrier?spot=100&strike=100&days=365&vol=20&rate=5&yield=0&kind=call&style=european&level=85&barrier=down-and-out": "barrier",
+  "example": "example"
+}
