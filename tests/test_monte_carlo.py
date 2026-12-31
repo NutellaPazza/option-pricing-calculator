@@ -10,7 +10,7 @@ from pricing import monte_carlo as mc
 CALL = Contract(100, 105, 0.75, 0.04, 0.3, 0.01)
 
 
-@pytest.mark.parametrize("reduction", ["none", "antithetic", "control"])
+@pytest.mark.parametrize("reduction", ["none", "antithetic", "full"])
 def test_confidence_interval_covers_the_true_price_as_often_as_it_says(reduction):
     exact = bs.contract_price(CALL)
     hits = 0
@@ -20,10 +20,19 @@ def test_confidence_interval_covers_the_true_price_as_often_as_it_says(reduction
     assert 0.92 <= hits / 400 <= 0.98
 
 
+@pytest.mark.parametrize("kind", ["call", "put"])
+@pytest.mark.parametrize("strike", [40, 60, 180, 260])
+def test_interval_is_honest_for_options_that_almost_never_pay(kind, strike):
+    c = Contract(100, strike, 0.5, 0.03, 0.25, 0.0, kind)
+    exact = bs.contract_price(c)
+    intervals = [mc.european(c, 4000, seed).interval() for seed in range(400)]
+    assert 0.92 <= np.mean([low <= exact <= high for low, high in intervals]) <= 0.98
+
+
 def test_variance_reduction_reduces_variance():
     errors = [
         mc.european(CALL, 50_000, 1, reduction).std_error
-        for reduction in ("none", "antithetic", "control")
+        for reduction in ("none", "antithetic", "full")
     ]
     assert errors[0] > errors[1] > errors[2]
     assert errors[2] < errors[0] / 2

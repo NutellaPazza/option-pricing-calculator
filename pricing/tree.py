@@ -14,6 +14,7 @@ from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.optimize import isotonic_regression
 
 from .contract import DAYS_PER_YEAR, Contract
 
@@ -207,23 +208,33 @@ def exercise_boundary(contract: Contract, steps: int = 1000) -> ExerciseBoundary
     def find(step: int, spots: FloatArray, _: FloatArray, continuation: FloatArray) -> None:
         if step < lead or step == lattice.steps:
             return
-        gain = w * (spots - strike) - continuation  # Positive where exercising beats waiting.
-        exercised = np.flatnonzero((gain > 1e-12 * strike) & (w * (spots - strike) > 0))
+        intrinsic = w * (spots - strike)
+        exercised = np.flatnonzero((intrinsic > continuation + 1e-12 * strike) & (intrinsic > 0))
         if exercised.size == 0:
             return
         edge = exercised[0] if w > 0 else exercised[-1]
-        neighbour = edge - w
-        if not 0 <= neighbour < spots.size:
+        near, far = edge - 2 * w, edge - 4 * w
+        if not (0 <= far < spots.size and 0 <= near < spots.size):
             critical[step] = spots[edge]
             return
-        weight = gain[edge] / (gain[edge] - gain[neighbour])
-        critical[step] = spots[edge] + weight * (spots[neighbour] - spots[edge])
+        # Past the boundary the time value grows like the square of the distance from it, so its
+        # square root is a straight line that reaches zero exactly at the boundary.
+        root_near, root_far = np.sqrt(np.maximum((continuation - intrinsic)[[near, far]], 0.0))
+        if root_far > root_near:
+            slope = (spots[far] - spots[near]) / (root_far - root_near)
+            critical[step] = spots[near] - root_near * slope
+        else:
+            critical[step] = spots[edge]
 
     _roll_back(rooted, lattice, find)
     time = (np.arange(lead, lattice.steps + 1) - lead) * dt
     critical = critical[lead:]
-    if np.any(np.isfinite(critical)):
+    found = np.isfinite(critical)
+    if np.any(found):
         critical[-1] = _boundary_at_expiry(contract)
+        found[-1] = True
+        # The true boundary moves steadily towards the strike; only lattice noise goes back.
+        critical[found] = isotonic_regression(critical[found], increasing=w < 0).x
     return ExerciseBoundary(time, critical)
 
 

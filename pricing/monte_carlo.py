@@ -1,6 +1,6 @@
 """Monte Carlo pricing, with an honest error bar on every number.
 
-All estimators draw antithetic pairs and use a control variate: a quantity simulated on the same
+The estimators draw antithetic pairs and use a control variate: a quantity simulated on the same
 paths whose exact value is known. The standard error is computed on independent pair averages, so
 the confidence interval really covers the price as often as it says.
 """
@@ -19,7 +19,7 @@ from . import black_scholes, exotics
 from .contract import Contract
 
 FloatArray = NDArray[np.float64]
-VarianceReduction = Literal["none", "antithetic", "control"]
+VarianceReduction = Literal["none", "antithetic", "full"]
 
 DEFAULT_PATHS = 100_000
 _BATCH_CELLS = 5_000_000  # Path-steps held in memory at once.
@@ -58,12 +58,15 @@ def european(
     contract: Contract,
     paths: int = DEFAULT_PATHS,
     seed: int | None = 0,
-    reduction: VarianceReduction = "control",
+    reduction: VarianceReduction = "full",
 ) -> MonteCarloResult:
     """European value, drawing the terminal price from its exact distribution.
 
     The payoff only depends on the last price, so simulating the path would add cost and nothing
-    else. The control variate is the discounted terminal price, worth spot * exp(-q T).
+    else. "full" simulates the out-of-the-money side only and gets the other from put-call parity.
+    Near the money it uses the discounted terminal price as control variate. Further away it
+    shifts the draws towards the strike: an option that pays once in a thousand draws would
+    otherwise get an error bar far too small, because most samples never see a payoff.
     """
     _check_paths(paths)
     c = contract
@@ -71,22 +74,37 @@ def european(
     drift = (c.rate - c.dividend - 0.5 * c.volatility**2) * c.maturity
     total = c.volatility * math.sqrt(c.maturity)
 
-    def discounted(normals: FloatArray) -> tuple[FloatArray, FloatArray]:
+    def discounted(normals: FloatArray, sign: int) -> tuple[FloatArray, FloatArray]:
         terminal = c.spot * np.exp(drift + total * normals)
-        return (
-            c.discount * np.maximum(c.sign * (terminal - c.strike), 0.0),
-            c.discount * terminal,
-        )
+        return c.discount * np.maximum(sign * (terminal - c.strike), 0.0), c.discount * terminal
 
     if reduction == "none":
-        payoff, _ = discounted(rng.standard_normal(paths))
+        payoff, _ = discounted(rng.standard_normal(paths), c.sign)
         return _estimate(payoff, None, 0.0, paths)
 
-    normals = rng.standard_normal(paths // 2)
-    (up_payoff, up_asset), (down_payoff, down_asset) = discounted(normals), discounted(-normals)
-    payoff = 0.5 * (up_payoff + down_payoff)
-    control = 0.5 * (up_asset + down_asset) if reduction == "control" else None
-    return _estimate(payoff, control, c.spot * math.exp(-c.dividend * c.maturity), 2 * normals.size)
+    half = rng.standard_normal(paths // 2)
+    normals = np.concatenate([half, -half])
+    if reduction == "antithetic":
+        payoff, _ = discounted(normals, c.sign)
+        return _estimate(_pair_mean(payoff), None, 0.0, normals.size)
+
+    sign = 1 if c.forward <= c.strike else -1
+    strike_at = sign * (math.log(c.strike / c.spot) - drift) / total
+    asset_today = c.spot * math.exp(-c.dividend * c.maturity)
+    if strike_at < 0.5:
+        payoff, asset = discounted(normals, sign)
+        result = _estimate(_pair_mean(payoff), _pair_mean(asset), asset_today, normals.size)
+    else:
+        # Centre the draws on the strike, then undo it by weighting each one with its likelihood.
+        # The asset price would be a poor control here: its weighted variance explodes.
+        shift = sign * strike_at
+        weights = np.exp(-shift * normals - 0.5 * shift**2)
+        payoff, _ = discounted(normals + shift, sign)
+        result = _estimate(_pair_mean(weights * payoff), None, 0.0, normals.size)
+    if sign == c.sign:
+        return result
+    parity = c.sign * (asset_today - c.discount * c.strike)
+    return MonteCarloResult(result.price + parity, result.std_error, result.paths)
 
 
 def _batches(
